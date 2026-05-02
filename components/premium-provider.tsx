@@ -27,12 +27,8 @@ export function PremiumProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('trader-toolkit-premium', String(newValue))
   }
 
-  if (!mounted) {
-    return <>{children}</>
-  }
-
   return (
-    <PremiumContext.Provider value={{ isPremium, togglePremium }}>
+    <PremiumContext.Provider value={{ isPremium: mounted ? isPremium : false, togglePremium }}>
       {children}
     </PremiumContext.Provider>
   )
