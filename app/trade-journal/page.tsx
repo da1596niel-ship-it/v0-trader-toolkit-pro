@@ -1,452 +1,579 @@
-"use client"
+'use client'
 
-import { useState, useEffect } from 'react'
-import { BookOpen, Plus, TrendingUp, TrendingDown, Trash2, Edit2, X, Check, BarChart3 } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { useState } from 'react'
+import { Header } from '@/components/header'
+import { PremiumLock, PremiumBadge } from '@/components/premium-lock'
+import { usePremium } from '@/context/premium-context'
+import { useTrades } from '@/hooks/use-trades'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Badge } from '@/components/ui/badge'
-import { Header } from '@/components/header'
-import { PremiumBadge, LockedOverlay } from '@/components/premium-badge'
-import { usePremium } from '@/components/premium-provider'
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { toast } from 'sonner'
+import { Label } from '@/components/ui/label'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { 
+  Select, 
+  SelectContent, 
+  SelectItem, 
+  SelectTrigger, 
+  SelectValue 
+} from '@/components/ui/select'
+import { 
+  BookOpen, 
+  Plus, 
+  Trash2, 
+  TrendingUp, 
+  TrendingDown,
+  BarChart3,
+  Award,
+  AlertTriangle,
+  Lightbulb,
+  Target,
+  Clock,
+  Trophy,
+  Pencil,
+  X,
+  Check,
+  Zap
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Trade } from '@/types/trade'
 
-interface Trade {
-  id: string
-  pair: string
-  direction: 'buy' | 'sell'
-  entryPrice: number
-  exitPrice: number
-  createdAt: number
-}
-
-const currencyPairs = [
-  'EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CHF', 'AUD/USD', 'USD/CAD',
-  'NZD/USD', 'EUR/GBP', 'EUR/JPY', 'GBP/JPY', 'XAU/USD', 'BTC/USD'
+const CURRENCY_PAIRS = [
+  'EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CHF', 'AUD/USD', 
+  'USD/CAD', 'NZD/USD', 'EUR/GBP', 'EUR/JPY', 'GBP/JPY',
+  'XAU/USD', 'BTC/USD', 'ETH/USD'
 ]
 
-export default function TradeJournal() {
+const insightIcons = {
+  trophy: Trophy,
+  alert: AlertTriangle,
+  trend: TrendingUp,
+  target: Target,
+  clock: Clock,
+}
+
+export default function TradeJournalPage() {
   const { isPremium } = usePremium()
-  const [mounted, setMounted] = useState(false)
-  const [trades, setTrades] = useState<Trade[]>([])
-  const [editingId, setEditingId] = useState<string | null>(null)
+  const { trades, addTrade, updateTrade, deleteTrade, getStats, getInsights, isLoaded } = useTrades()
   
-  const [newTrade, setNewTrade] = useState({
-    pair: '',
-    direction: 'buy' as 'buy' | 'sell',
-    entryPrice: '',
-    exitPrice: '',
-  })
+  const [pair, setPair] = useState<string>('')
+  const [direction, setDirection] = useState<'BUY' | 'SELL'>('BUY')
+  const [entry, setEntry] = useState<string>('')
+  const [exit, setExit] = useState<string>('')
+  const [rr, setRr] = useState<string>('')
+  const [showForm, setShowForm] = useState(false)
+  const [editingTrade, setEditingTrade] = useState<string | null>(null)
+  const [editForm, setEditForm] = useState<{
+    pair: string
+    direction: 'BUY' | 'SELL'
+    entry: string
+    exit: string
+    rr: string
+  }>({ pair: '', direction: 'BUY', entry: '', exit: '', rr: '' })
 
-  const [editTrade, setEditTrade] = useState({
-    pair: '',
-    direction: 'buy' as 'buy' | 'sell',
-    entryPrice: '',
-    exitPrice: '',
-  })
+  const stats = getStats()
+  const insights = getInsights(stats)
 
-  useEffect(() => {
-    setMounted(true)
-    const saved = localStorage.getItem('trade-journal-trades')
-    if (saved) {
-      setTrades(JSON.parse(saved))
-    }
-  }, [])
-
-  useEffect(() => {
-    if (mounted) {
-      localStorage.setItem('trade-journal-trades', JSON.stringify(trades))
-    }
-  }, [trades, mounted])
-
-  const addTrade = () => {
-    if (!newTrade.pair || !newTrade.entryPrice || !newTrade.exitPrice) {
-      toast.error('Please fill in all fields')
-      return
-    }
-
-    const trade: Trade = {
-      id: Date.now().toString(),
-      pair: newTrade.pair,
-      direction: newTrade.direction,
-      entryPrice: parseFloat(newTrade.entryPrice),
-      exitPrice: parseFloat(newTrade.exitPrice),
-      createdAt: Date.now(),
-    }
-
-    setTrades(prev => [trade, ...prev])
-    setNewTrade({ pair: '', direction: 'buy', entryPrice: '', exitPrice: '' })
-    toast.success('Trade added successfully')
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!pair || !entry || !exit) return
+    
+    addTrade({
+      pair,
+      direction,
+      entry: parseFloat(entry),
+      exit: parseFloat(exit),
+      rr: rr ? parseFloat(rr) : undefined,
+    })
+    
+    setPair('')
+    setDirection('BUY')
+    setEntry('')
+    setExit('')
+    setRr('')
+    setShowForm(false)
   }
 
-  const deleteTrade = (id: string) => {
-    setTrades(prev => prev.filter(t => t.id !== id))
-    toast.success('Trade deleted')
-  }
-
-  const startEdit = (trade: Trade) => {
-    setEditingId(trade.id)
-    setEditTrade({
+  const startEditing = (trade: Trade) => {
+    setEditingTrade(trade.id)
+    setEditForm({
       pair: trade.pair,
       direction: trade.direction,
-      entryPrice: String(trade.entryPrice),
-      exitPrice: String(trade.exitPrice),
+      entry: trade.entry.toString(),
+      exit: trade.exit.toString(),
+      rr: trade.rr?.toString() || '',
     })
   }
 
   const saveEdit = (id: string) => {
-    setTrades(prev => prev.map(t => {
-      if (t.id === id) {
-        return {
-          ...t,
-          pair: editTrade.pair,
-          direction: editTrade.direction,
-          entryPrice: parseFloat(editTrade.entryPrice),
-          exitPrice: parseFloat(editTrade.exitPrice),
-        }
-      }
-      return t
-    }))
-    setEditingId(null)
-    toast.success('Trade updated')
+    updateTrade(id, {
+      pair: editForm.pair,
+      direction: editForm.direction,
+      entry: parseFloat(editForm.entry),
+      exit: parseFloat(editForm.exit),
+      rr: editForm.rr ? parseFloat(editForm.rr) : undefined,
+    })
+    setEditingTrade(null)
   }
 
-  const calculatePL = (trade: Trade): number => {
-    const diff = trade.exitPrice - trade.entryPrice
-    return trade.direction === 'buy' ? diff : -diff
+  const cancelEdit = () => {
+    setEditingTrade(null)
   }
-
-  const isWin = (trade: Trade): boolean => calculatePL(trade) > 0
-
-  const totalTrades = trades.length
-  const wins = trades.filter(isWin).length
-  const winRate = totalTrades > 0 ? (wins / totalTrades) * 100 : 0
-  const totalPL = trades.reduce((acc, t) => acc + calculatePL(t), 0)
-
-  if (!mounted) return null
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-background">
       <Header />
       
-      <main className="container mx-auto px-4 py-8 max-w-5xl">
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-12 h-12 rounded-lg bg-accent/10 flex items-center justify-center">
-            <BookOpen className="h-6 w-6 text-accent" />
-          </div>
+      <main className="container mx-auto px-4 py-6 max-w-4xl">
+        <div className="mb-6 flex items-start justify-between">
           <div>
-            <h1 className="text-2xl font-bold">Trade Journal</h1>
-            <p className="text-muted-foreground">Log and analyze your trades</p>
+            <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+              <BookOpen className="h-6 w-6 text-emerald-500" />
+              Trade Journal
+            </h1>
+            <p className="text-muted-foreground mt-1">
+              Intelligence System — Track, analyze, improve
+            </p>
           </div>
+          <Button onClick={() => setShowForm(!showForm)} className="gap-1.5">
+            <Plus className="h-4 w-4" />
+            Add Trade
+          </Button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="space-y-6">
           {/* Add Trade Form */}
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Plus className="h-5 w-5 text-primary" />
-                Add New Trade
-              </CardTitle>
-              <CardDescription>Log your latest trade entry</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <Field>
-                  <FieldLabel>Pair</FieldLabel>
-                  <Select value={newTrade.pair} onValueChange={(v) => setNewTrade(prev => ({ ...prev, pair: v }))}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select pair" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {currencyPairs.map(pair => (
-                        <SelectItem key={pair} value={pair}>{pair}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-
-                <Field>
-                  <FieldLabel>Direction</FieldLabel>
-                  <Select value={newTrade.direction} onValueChange={(v: 'buy' | 'sell') => setNewTrade(prev => ({ ...prev, direction: v }))}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="buy">Buy</SelectItem>
-                      <SelectItem value="sell">Sell</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Field>
-
-                <Field>
-                  <FieldLabel>Entry Price</FieldLabel>
-                  <Input
-                    type="number"
-                    step="0.00001"
-                    placeholder="1.23456"
-                    value={newTrade.entryPrice}
-                    onChange={(e) => setNewTrade(prev => ({ ...prev, entryPrice: e.target.value }))}
-                    className="font-mono"
-                  />
-                </Field>
-
-                <Field>
-                  <FieldLabel>Exit Price</FieldLabel>
-                  <Input
-                    type="number"
-                    step="0.00001"
-                    placeholder="1.23789"
-                    value={newTrade.exitPrice}
-                    onChange={(e) => setNewTrade(prev => ({ ...prev, exitPrice: e.target.value }))}
-                    className="font-mono"
-                  />
-                </Field>
-              </div>
-
-              <Button onClick={addTrade} className="mt-4 w-full md:w-auto">
-                <Plus className="h-4 w-4 mr-2" />
-                Add Trade
-              </Button>
-            </CardContent>
-          </Card>
-
-          {/* Stats - Premium */}
-          {!isPremium ? (
-            <LockedOverlay>
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <BarChart3 className="h-5 w-5 text-accent" />
-                    Statistics
-                    <PremiumBadge />
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="p-3 rounded-lg bg-muted">
-                    <div className="text-sm text-muted-foreground">Total Trades</div>
-                    <div className="text-2xl font-bold font-mono">--</div>
-                  </div>
-                  <div className="p-3 rounded-lg bg-muted">
-                    <div className="text-sm text-muted-foreground">Win Rate</div>
-                    <div className="text-2xl font-bold font-mono">--%</div>
-                  </div>
-                  <div className="p-3 rounded-lg bg-muted">
-                    <div className="text-sm text-muted-foreground">Net P/L</div>
-                    <div className="text-2xl font-bold font-mono">--</div>
-                  </div>
-                </CardContent>
-              </Card>
-            </LockedOverlay>
-          ) : (
-            <Card>
+          {showForm && (
+            <Card className="border-emerald-500/30">
               <CardHeader>
-                <CardTitle className="text-lg flex items-center gap-2">
-                  <BarChart3 className="h-5 w-5 text-accent" />
-                  Statistics
-                  <PremiumBadge />
-                </CardTitle>
+                <CardTitle className="text-lg">New Trade Entry</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="p-3 rounded-lg bg-muted">
-                  <div className="text-sm text-muted-foreground">Total Trades</div>
-                  <div className="text-2xl font-bold font-mono">{totalTrades}</div>
-                </div>
-                <div className="p-3 rounded-lg bg-primary/10 border border-primary/20">
-                  <div className="text-sm text-muted-foreground">Win Rate</div>
-                  <div className="text-2xl font-bold font-mono text-primary">{winRate.toFixed(1)}%</div>
-                  <div className="text-xs text-muted-foreground mt-1">{wins}W / {totalTrades - wins}L</div>
-                </div>
-                <div className={`p-3 rounded-lg ${totalPL >= 0 ? 'bg-success/10 border border-success/20' : 'bg-destructive/10 border border-destructive/20'}`}>
-                  <div className="text-sm text-muted-foreground">Net P/L (pips)</div>
-                  <div className={`text-2xl font-bold font-mono ${totalPL >= 0 ? 'text-primary' : 'text-destructive'}`}>
-                    {totalPL >= 0 ? '+' : ''}{(totalPL * 10000).toFixed(1)}
+              <CardContent>
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Currency Pair</Label>
+                      <Select value={pair} onValueChange={setPair}>
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Select pair" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CURRENCY_PAIRS.map((p) => (
+                            <SelectItem key={p} value={p}>{p}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Direction</Label>
+                      <Select value={direction} onValueChange={(v) => setDirection(v as 'BUY' | 'SELL')}>
+                        <SelectTrigger className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="BUY">BUY</SelectItem>
+                          <SelectItem value="SELL">SELL</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Entry Price</Label>
+                      <Input
+                        type="number"
+                        step="0.00001"
+                        value={entry}
+                        onChange={(e) => setEntry(e.target.value)}
+                        placeholder="1.08500"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Exit Price</Label>
+                      <Input
+                        type="number"
+                        step="0.00001"
+                        value={exit}
+                        onChange={(e) => setExit(e.target.value)}
+                        placeholder="1.08700"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Risk:Reward (optional)</Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      value={rr}
+                      onChange={(e) => setRr(e.target.value)}
+                      placeholder="2.0"
+                    />
+                  </div>
+
+                  <div className="flex gap-2">
+                    <Button type="submit" className="flex-1">
+                      Save Trade
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Key Stats Panel */}
+          {isLoaded && stats.totalTrades > 0 && (
+            <Card className="bg-gradient-to-br from-card to-card/50 border-border/50">
+              <CardContent className="pt-6">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="text-center p-4 rounded-lg bg-muted/30">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Total Trades</p>
+                    <p className="text-3xl font-bold text-foreground">{stats.totalTrades}</p>
+                  </div>
+                  <div className="text-center p-4 rounded-lg bg-muted/30">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Win Rate</p>
+                    <p className={cn(
+                      'text-3xl font-bold',
+                      stats.winRate >= 50 ? 'text-emerald-500' : 'text-red-500'
+                    )}>
+                      {stats.winRate.toFixed(0)}%
+                    </p>
+                  </div>
+                  <div className="text-center p-4 rounded-lg bg-muted/30">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Wins / Losses</p>
+                    <p className="text-3xl font-bold">
+                      <span className="text-emerald-500">{stats.wins}</span>
+                      <span className="text-muted-foreground mx-1">/</span>
+                      <span className="text-red-500">{stats.losses}</span>
+                    </p>
+                  </div>
+                  <div className="text-center p-4 rounded-lg bg-muted/30">
+                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Total PnL</p>
+                    <p className={cn(
+                      'text-3xl font-bold',
+                      stats.totalPnl >= 0 ? 'text-emerald-500' : 'text-red-500'
+                    )}>
+                      {stats.totalPnl >= 0 ? '+' : ''}{stats.totalPnl.toFixed(5)}
+                    </p>
                   </div>
                 </div>
               </CardContent>
             </Card>
           )}
-        </div>
 
-        {/* Trades Table */}
-        {!isPremium ? (
-          <div className="mt-6">
-            <LockedOverlay>
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    Trade History
-                    <PremiumBadge />
-                  </CardTitle>
-                  <CardDescription>View and manage all your trades</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Pair</TableHead>
-                        <TableHead>Direction</TableHead>
-                        <TableHead>Entry</TableHead>
-                        <TableHead>Exit</TableHead>
-                        <TableHead>P/L</TableHead>
-                        <TableHead>Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
-                          Unlock Premium to view trade history
-                        </TableCell>
-                      </TableRow>
-                    </TableBody>
-                  </Table>
-                </CardContent>
-              </Card>
-            </LockedOverlay>
-          </div>
-        ) : (
-          <Card className="mt-6">
+          {/* Performance Insights - Premium */}
+          <Card className={cn(
+            'transition-all duration-300',
+            !isPremium && 'relative overflow-hidden'
+          )}>
             <CardHeader>
               <CardTitle className="text-lg flex items-center gap-2">
-                Trade History
-                <PremiumBadge />
+                <Lightbulb className="h-5 w-5 text-amber-500" />
+                Performance Insights
+                {!isPremium && <PremiumBadge />}
               </CardTitle>
-              <CardDescription>View and manage all your trades</CardDescription>
+              <CardDescription>AI-powered trading feedback</CardDescription>
             </CardHeader>
             <CardContent>
-              {trades.length === 0 ? (
+              <PremiumLock>
+                <div className="space-y-3">
+                  {insights.length === 0 ? (
+                    <div className="text-center py-4 text-muted-foreground">
+                      <Lightbulb className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                      <p>No insights yet — add more trades to unlock feedback</p>
+                    </div>
+                  ) : (
+                    insights.map((insight) => {
+                      const IconComponent = insightIcons[insight.icon]
+                      return (
+                        <div 
+                          key={insight.id}
+                          className={cn(
+                            'flex items-start gap-3 p-4 rounded-lg border transition-all duration-300',
+                            insight.type === 'positive' && 'bg-emerald-500/10 border-emerald-500/30',
+                            insight.type === 'negative' && 'bg-red-500/10 border-red-500/30',
+                            insight.type === 'neutral' && 'bg-blue-500/10 border-blue-500/30'
+                          )}
+                        >
+                          <div className={cn(
+                            'w-8 h-8 rounded-lg flex items-center justify-center shrink-0',
+                            insight.type === 'positive' && 'bg-emerald-500/20',
+                            insight.type === 'negative' && 'bg-red-500/20',
+                            insight.type === 'neutral' && 'bg-blue-500/20'
+                          )}>
+                            <IconComponent className={cn(
+                              'h-4 w-4',
+                              insight.type === 'positive' && 'text-emerald-500',
+                              insight.type === 'negative' && 'text-red-500',
+                              insight.type === 'neutral' && 'text-blue-500'
+                            )} />
+                          </div>
+                          <p className={cn(
+                            'text-sm font-medium',
+                            insight.type === 'positive' && 'text-emerald-400',
+                            insight.type === 'negative' && 'text-red-400',
+                            insight.type === 'neutral' && 'text-blue-400'
+                          )}>
+                            {insight.message}
+                          </p>
+                        </div>
+                      )
+                    })
+                  )}
+                </div>
+              </PremiumLock>
+            </CardContent>
+          </Card>
+
+          {/* Advanced Stats - Premium */}
+          <Card className={!isPremium ? 'relative overflow-hidden' : ''}>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <BarChart3 className="h-5 w-5 text-blue-500" />
+                Advanced Analytics
+                {!isPremium && <PremiumBadge />}
+              </CardTitle>
+              <CardDescription>Deep performance metrics</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PremiumLock>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                  <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Award className="h-4 w-4 text-emerald-500" />
+                      <span className="text-xs text-muted-foreground">Best Pair</span>
+                    </div>
+                    <p className="text-xl font-bold text-emerald-500">
+                      {stats.bestPair || 'N/A'}
+                    </p>
+                    {stats.bestPair && stats.pairPerformance[stats.bestPair] && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {stats.pairPerformance[stats.bestPair].wins}W / {stats.pairPerformance[stats.bestPair].losses}L
+                      </p>
+                    )}
+                  </div>
+                  <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/20">
+                    <div className="flex items-center gap-2 mb-2">
+                      <AlertTriangle className="h-4 w-4 text-red-500" />
+                      <span className="text-xs text-muted-foreground">Worst Pair</span>
+                    </div>
+                    <p className="text-xl font-bold text-red-500">
+                      {stats.worstPair || 'N/A'}
+                    </p>
+                    {stats.worstPair && stats.pairPerformance[stats.worstPair] && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {stats.pairPerformance[stats.worstPair].wins}W / {stats.pairPerformance[stats.worstPair].losses}L
+                      </p>
+                    )}
+                  </div>
+                  <div className="p-4 rounded-lg bg-blue-500/10 border border-blue-500/20">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Target className="h-4 w-4 text-blue-500" />
+                      <span className="text-xs text-muted-foreground">Avg R:R</span>
+                    </div>
+                    <p className="text-xl font-bold text-blue-500">
+                      {stats.averageRR ? `1:${stats.averageRR.toFixed(1)}` : 'N/A'}
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                    <div className="flex items-center gap-2 mb-2">
+                      <TrendingUp className="h-4 w-4 text-emerald-500" />
+                      <span className="text-xs text-muted-foreground">Avg Profit</span>
+                    </div>
+                    <p className="text-xl font-bold text-emerald-500">
+                      {stats.averageProfit ? `+${stats.averageProfit.toFixed(5)}` : 'N/A'}
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/20">
+                    <div className="flex items-center gap-2 mb-2">
+                      <TrendingDown className="h-4 w-4 text-red-500" />
+                      <span className="text-xs text-muted-foreground">Avg Loss</span>
+                    </div>
+                    <p className="text-xl font-bold text-red-500">
+                      {stats.averageLoss ? `-${stats.averageLoss.toFixed(5)}` : 'N/A'}
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-lg bg-amber-500/10 border border-amber-500/20">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Zap className="h-4 w-4 text-amber-500" />
+                      <span className="text-xs text-muted-foreground">Profit Factor</span>
+                    </div>
+                    <p className={cn(
+                      'text-xl font-bold',
+                      stats.profitFactor && stats.profitFactor >= 1 ? 'text-emerald-500' : 'text-red-500'
+                    )}>
+                      {stats.profitFactor ? stats.profitFactor.toFixed(2) : 'N/A'}
+                    </p>
+                  </div>
+                </div>
+              </PremiumLock>
+            </CardContent>
+          </Card>
+
+          {/* Trade List */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Trade History</CardTitle>
+              <CardDescription>{trades.length} trades recorded</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {!isLoaded ? (
                 <div className="text-center py-8 text-muted-foreground">
-                  No trades recorded yet. Add your first trade above.
+                  Loading trades...
+                </div>
+              ) : trades.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <BookOpen className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                  <p>No trades recorded yet</p>
+                  <p className="text-sm">Add your first trade to get started</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Pair</TableHead>
-                        <TableHead>Direction</TableHead>
-                        <TableHead>Entry</TableHead>
-                        <TableHead>Exit</TableHead>
-                        <TableHead>P/L</TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {trades.map(trade => {
-                        const pl = calculatePL(trade)
-                        const win = pl > 0
-                        const isEditing = editingId === trade.id
-
-                        return (
-                          <TableRow key={trade.id}>
-                            <TableCell className="font-mono text-sm">
-                              {new Date(trade.createdAt).toLocaleDateString()}
-                            </TableCell>
-                            <TableCell>
-                              {isEditing ? (
-                                <Select value={editTrade.pair} onValueChange={(v) => setEditTrade(prev => ({ ...prev, pair: v }))}>
-                                  <SelectTrigger className="w-28">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {currencyPairs.map(pair => (
-                                      <SelectItem key={pair} value={pair}>{pair}</SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
+                <div className="space-y-2 max-h-[500px] overflow-y-auto">
+                  {trades.map((trade) => (
+                    <div 
+                      key={trade.id}
+                      className={cn(
+                        'p-4 rounded-lg bg-muted/30 border border-border hover:bg-muted/50 transition-all duration-200',
+                        editingTrade === trade.id && 'ring-2 ring-blue-500/50'
+                      )}
+                    >
+                      {editingTrade === trade.id ? (
+                        // Edit Mode
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-2 gap-3">
+                            <Select value={editForm.pair} onValueChange={(v) => setEditForm(prev => ({ ...prev, pair: v }))}>
+                              <SelectTrigger className="w-full h-9">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {CURRENCY_PAIRS.map((p) => (
+                                  <SelectItem key={p} value={p}>{p}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <Select value={editForm.direction} onValueChange={(v) => setEditForm(prev => ({ ...prev, direction: v as 'BUY' | 'SELL' }))}>
+                              <SelectTrigger className="w-full h-9">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="BUY">BUY</SelectItem>
+                                <SelectItem value="SELL">SELL</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="grid grid-cols-3 gap-3">
+                            <Input
+                              type="number"
+                              step="0.00001"
+                              value={editForm.entry}
+                              onChange={(e) => setEditForm(prev => ({ ...prev, entry: e.target.value }))}
+                              placeholder="Entry"
+                              className="h-9"
+                            />
+                            <Input
+                              type="number"
+                              step="0.00001"
+                              value={editForm.exit}
+                              onChange={(e) => setEditForm(prev => ({ ...prev, exit: e.target.value }))}
+                              placeholder="Exit"
+                              className="h-9"
+                            />
+                            <Input
+                              type="number"
+                              step="0.1"
+                              value={editForm.rr}
+                              onChange={(e) => setEditForm(prev => ({ ...prev, rr: e.target.value }))}
+                              placeholder="R:R"
+                              className="h-9"
+                            />
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <Button size="sm" variant="ghost" onClick={cancelEdit}>
+                              <X className="h-4 w-4 mr-1" />
+                              Cancel
+                            </Button>
+                            <Button size="sm" onClick={() => saveEdit(trade.id)}>
+                              <Check className="h-4 w-4 mr-1" />
+                              Save
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        // View Mode
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-3">
+                            <div className={cn(
+                              'w-10 h-10 rounded-lg flex items-center justify-center',
+                              trade.pnl >= 0 ? 'bg-emerald-500/20' : 'bg-red-500/20'
+                            )}>
+                              {trade.pnl >= 0 ? (
+                                <TrendingUp className="h-5 w-5 text-emerald-500" />
                               ) : (
-                                <span className="font-medium">{trade.pair}</span>
+                                <TrendingDown className="h-5 w-5 text-red-500" />
                               )}
-                            </TableCell>
-                            <TableCell>
-                              {isEditing ? (
-                                <Select value={editTrade.direction} onValueChange={(v: 'buy' | 'sell') => setEditTrade(prev => ({ ...prev, direction: v }))}>
-                                  <SelectTrigger className="w-20">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="buy">Buy</SelectItem>
-                                    <SelectItem value="sell">Sell</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              ) : (
-                                <Badge variant="outline" className={trade.direction === 'buy' ? 'border-primary/30 text-primary' : 'border-destructive/30 text-destructive'}>
-                                  {trade.direction === 'buy' ? (
-                                    <TrendingUp className="h-3 w-3 mr-1" />
-                                  ) : (
-                                    <TrendingDown className="h-3 w-3 mr-1" />
-                                  )}
-                                  {trade.direction.toUpperCase()}
-                                </Badge>
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <p className="font-semibold text-foreground">{trade.pair}</p>
+                                <span className={cn(
+                                  'text-xs px-2 py-0.5 rounded font-medium',
+                                  trade.direction === 'BUY' 
+                                    ? 'bg-emerald-500/20 text-emerald-500' 
+                                    : 'bg-red-500/20 text-red-500'
+                                )}>
+                                  {trade.direction}
+                                </span>
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                {trade.entry} → {trade.exit} • {new Date(trade.createdAt).toLocaleDateString()}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <div className="text-right">
+                              <p className={cn(
+                                'font-bold',
+                                trade.pnl >= 0 ? 'text-emerald-500' : 'text-red-500'
+                              )}>
+                                {trade.pnl >= 0 ? '+' : ''}{trade.pnl.toFixed(5)}
+                              </p>
+                              {trade.rr && (
+                                <p className="text-xs text-muted-foreground">
+                                  R:R 1:{trade.rr.toFixed(1)}
+                                </p>
                               )}
-                            </TableCell>
-                            <TableCell className="font-mono">
-                              {isEditing ? (
-                                <Input
-                                  type="number"
-                                  step="0.00001"
-                                  value={editTrade.entryPrice}
-                                  onChange={(e) => setEditTrade(prev => ({ ...prev, entryPrice: e.target.value }))}
-                                  className="w-24 font-mono"
-                                />
-                              ) : (
-                                trade.entryPrice.toFixed(5)
-                              )}
-                            </TableCell>
-                            <TableCell className="font-mono">
-                              {isEditing ? (
-                                <Input
-                                  type="number"
-                                  step="0.00001"
-                                  value={editTrade.exitPrice}
-                                  onChange={(e) => setEditTrade(prev => ({ ...prev, exitPrice: e.target.value }))}
-                                  className="w-24 font-mono"
-                                />
-                              ) : (
-                                trade.exitPrice.toFixed(5)
-                              )}
-                            </TableCell>
-                            <TableCell>
-                              <Badge className={win ? 'bg-success/20 text-primary border-success/30' : 'bg-destructive/20 text-destructive border-destructive/30'}>
-                                {win ? '+' : ''}{(pl * 10000).toFixed(1)} pips
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              {isEditing ? (
-                                <div className="flex gap-1 justify-end">
-                                  <Button size="icon" variant="ghost" onClick={() => saveEdit(trade.id)}>
-                                    <Check className="h-4 w-4 text-primary" />
-                                  </Button>
-                                  <Button size="icon" variant="ghost" onClick={() => setEditingId(null)}>
-                                    <X className="h-4 w-4 text-muted-foreground" />
-                                  </Button>
-                                </div>
-                              ) : (
-                                <div className="flex gap-1 justify-end">
-                                  <Button size="icon" variant="ghost" onClick={() => startEdit(trade)}>
-                                    <Edit2 className="h-4 w-4 text-muted-foreground" />
-                                  </Button>
-                                  <Button size="icon" variant="ghost" onClick={() => deleteTrade(trade.id)}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </div>
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              <Button 
+                                variant="ghost" 
+                                size="icon"
+                                className="h-8 w-8 text-muted-foreground hover:text-blue-500"
+                                onClick={() => startEditing(trade)}
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                              <Button 
+                                variant="ghost" 
+                                size="icon"
+                                className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                onClick={() => deleteTrade(trade.id)}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               )}
             </CardContent>
           </Card>
-        )}
+        </div>
       </main>
     </div>
   )

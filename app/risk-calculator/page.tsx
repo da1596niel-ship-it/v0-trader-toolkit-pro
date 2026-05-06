@@ -1,298 +1,386 @@
-"use client"
+'use client'
 
-import { useState, useEffect } from 'react'
-import { Calculator, DollarSign, Percent, Target, TrendingUp, Info } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { useState, useMemo } from 'react'
+import { Header } from '@/components/header'
+import { PremiumLock, PremiumBadge } from '@/components/premium-lock'
+import { usePremium } from '@/context/premium-context'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Separator } from '@/components/ui/separator'
-import { Header } from '@/components/header'
-import { PremiumBadge, LockedOverlay } from '@/components/premium-badge'
-import { usePremium } from '@/components/premium-provider'
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Calculator, DollarSign, Target, TrendingUp, AlertTriangle, Zap, Shield, ChevronRight } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
-export default function RiskCalculator() {
+export default function RiskCalculatorPage() {
   const { isPremium } = usePremium()
-  const [accountBalance, setAccountBalance] = useState('')
-  const [riskPercent, setRiskPercent] = useState('')
-  const [stopLossPips, setStopLossPips] = useState('')
-  const [pipValue, setPipValue] = useState('10')
-  const [takeProfitPips, setTakeProfitPips] = useState('')
+  
+  const [accountBalance, setAccountBalance] = useState<string>('10000')
+  const [riskPercent, setRiskPercent] = useState<string>('1')
+  const [stopLoss, setStopLoss] = useState<string>('20')
+  const [takeProfit, setTakeProfit] = useState<string>('')
 
-  const [mounted, setMounted] = useState(false)
-
-  useEffect(() => {
-    setMounted(true)
-    const saved = localStorage.getItem('risk-calculator-data')
-    if (saved) {
-      const data = JSON.parse(saved)
-      setAccountBalance(data.accountBalance || '')
-      setRiskPercent(data.riskPercent || '')
-      setStopLossPips(data.stopLossPips || '')
-      setPipValue(data.pipValue || '10')
-      setTakeProfitPips(data.takeProfitPips || '')
+  const calculations = useMemo(() => {
+    const balance = parseFloat(accountBalance) || 0
+    const risk = parseFloat(riskPercent) || 0
+    const sl = parseFloat(stopLoss) || 0
+    const tp = parseFloat(takeProfit) || 0
+    
+    const riskAmount = balance * (risk / 100)
+    const lotSize = sl > 0 ? riskAmount / sl : 0
+    const rrRatio = sl > 0 && tp > 0 ? tp / sl : 0
+    const potentialProfit = riskAmount * rrRatio
+    
+    // Validation
+    const isStopLossValid = sl >= 1
+    const isStopLossWarning = sl > 0 && sl < 5
+    
+    // RR Rating
+    let rrRating: 'good' | 'moderate' | 'poor' | null = null
+    if (tp > 0 && sl > 0) {
+      if (rrRatio > 2) rrRating = 'good'
+      else if (rrRatio >= 1) rrRating = 'moderate'
+      else rrRating = 'poor'
     }
-  }, [])
-
-  useEffect(() => {
-    if (mounted) {
-      localStorage.setItem('risk-calculator-data', JSON.stringify({
-        accountBalance,
-        riskPercent,
-        stopLossPips,
-        pipValue,
-        takeProfitPips,
-      }))
+    
+    return {
+      riskAmount,
+      lotSize,
+      rrRatio,
+      potentialProfit,
+      isStopLossValid,
+      isStopLossWarning,
+      rrRating,
     }
-  }, [accountBalance, riskPercent, stopLossPips, pipValue, takeProfitPips, mounted])
+  }, [accountBalance, riskPercent, stopLoss, takeProfit])
 
-  const balance = parseFloat(accountBalance) || 0
-  const risk = parseFloat(riskPercent) || 0
-  const riskAmount = (balance * risk) / 100
-  const slPips = parseFloat(stopLossPips) || 0
-  const pipVal = parseFloat(pipValue) || 10
-  const tpPips = parseFloat(takeProfitPips) || 0
+  const getRRColor = (rating: 'good' | 'moderate' | 'poor' | null) => {
+    switch (rating) {
+      case 'good': return 'text-[#00ff00]'
+      case 'moderate': return 'text-[#ffff00]'
+      case 'poor': return 'text-[#ff0000]'
+      default: return 'text-muted-foreground'
+    }
+  }
 
-  const lotSize = slPips > 0 ? riskAmount / (slPips * pipVal) : 0
-  const positionSize = lotSize * 100000
-  const riskRewardRatio = slPips > 0 && tpPips > 0 ? tpPips / slPips : 0
-  const potentialProfit = riskRewardRatio * riskAmount
-
-  if (!mounted) return null
+  const getRRBgColor = (rating: 'good' | 'moderate' | 'poor' | null) => {
+    switch (rating) {
+      case 'good': return 'bg-[#00ff00]/10 border-[#00ff00]/30'
+      case 'moderate': return 'bg-[#ffff00]/10 border-[#ffff00]/30'
+      case 'poor': return 'bg-[#ff0000]/10 border-[#ff0000]/30'
+      default: return 'bg-muted border-border'
+    }
+  }
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-background">
       <Header />
       
-      <main className="container mx-auto px-4 py-8 max-w-4xl">
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center">
+      <main className="container mx-auto px-4 py-6 max-w-2xl">
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <Calculator className="h-6 w-6 text-primary" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold">Risk Calculator</h1>
-            <p className="text-muted-foreground">Calculate your position size and risk exposure</p>
-          </div>
+            Precision Risk Engine
+          </h1>
+          <p className="text-muted-foreground mt-1">
+            Calculate exact position sizing for real trade execution
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Free Section */}
+        <div className="space-y-6">
+          {/* Inputs Card */}
           <Card>
             <CardHeader>
               <CardTitle className="text-lg flex items-center gap-2">
-                <DollarSign className="h-5 w-5 text-primary" />
-                Basic Risk Calculator
+                <Target className="h-5 w-5 text-primary" />
+                Trade Parameters
               </CardTitle>
-              <CardDescription>Calculate risk amount based on account balance</CardDescription>
+              <CardDescription>Enter your trade setup details</CardDescription>
             </CardHeader>
-            <CardContent>
-              <FieldGroup>
-                <Field>
-                  <FieldLabel htmlFor="balance">Account Balance ($)</FieldLabel>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="balance">Account Balance ($)</Label>
                   <Input
                     id="balance"
                     type="number"
-                    placeholder="10000"
                     value={accountBalance}
                     onChange={(e) => setAccountBalance(e.target.value)}
-                    className="font-mono"
+                    placeholder="10000"
+                    className="transition-all duration-200 focus:ring-2 focus:ring-primary/50"
                   />
-                </Field>
-
-                <Field>
-                  <FieldLabel htmlFor="risk">Risk Percentage (%)</FieldLabel>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="risk">Risk % (default 1%)</Label>
                   <Input
                     id="risk"
                     type="number"
-                    placeholder="1"
                     value={riskPercent}
                     onChange={(e) => setRiskPercent(e.target.value)}
-                    className="font-mono"
+                    placeholder="1"
                     step="0.1"
                     min="0"
                     max="100"
+                    className="transition-all duration-200 focus:ring-2 focus:ring-primary/50"
                   />
-                </Field>
-              </FieldGroup>
-
-              <Separator className="my-6" />
-
-              <div className="p-4 rounded-lg bg-primary/10 border border-primary/20">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted-foreground">Risk Amount</span>
-                  <span className="text-2xl font-bold text-primary font-mono">
-                    ${riskAmount.toFixed(2)}
-                  </span>
                 </div>
-                <p className="text-xs text-muted-foreground mt-2">
-                  Maximum amount you should risk on this trade
-                </p>
               </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="stopLoss">Stop Loss (pips)</Label>
+                  <Input
+                    id="stopLoss"
+                    type="number"
+                    value={stopLoss}
+                    onChange={(e) => setStopLoss(e.target.value)}
+                    placeholder="20"
+                    className={cn(
+                      "transition-all duration-200 focus:ring-2",
+                      calculations.isStopLossWarning && "border-[#ffff00]/50 focus:ring-[#ffff00]/30",
+                      !calculations.isStopLossValid && stopLoss !== '' && "border-[#ff0000]/50 focus:ring-[#ff0000]/30"
+                    )}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="takeProfit">Take Profit (pips) <span className="text-muted-foreground text-xs">optional</span></Label>
+                  <Input
+                    id="takeProfit"
+                    type="number"
+                    value={takeProfit}
+                    onChange={(e) => setTakeProfit(e.target.value)}
+                    placeholder="40"
+                    className="transition-all duration-200 focus:ring-2 focus:ring-primary/50"
+                  />
+                </div>
+              </div>
+
+              {/* Stop Loss Warning */}
+              {stopLoss !== '' && !calculations.isStopLossValid && (
+                <div className="flex items-center gap-2 p-3 rounded-lg bg-[#ff0000]/10 border border-[#ff0000]/30 transition-all duration-300">
+                  <AlertTriangle className="h-4 w-4 text-[#ff0000] flex-shrink-0" />
+                  <p className="text-sm text-[#ff0000]">
+                    Stop loss must be at least 1 pip
+                  </p>
+                </div>
+              )}
+              {calculations.isStopLossWarning && calculations.isStopLossValid && (
+                <div className="flex items-center gap-2 p-3 rounded-lg bg-[#ffff00]/10 border border-[#ffff00]/30 transition-all duration-300">
+                  <AlertTriangle className="h-4 w-4 text-[#ffff00] flex-shrink-0" />
+                  <p className="text-sm text-[#ffff00]">
+                    Very tight stop loss - ensure precision entry
+                  </p>
+                </div>
+              )}
             </CardContent>
           </Card>
 
-          {/* Premium Section */}
-          <div className="space-y-6">
-            {!isPremium ? (
-              <LockedOverlay>
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-lg flex items-center gap-2">
-                      <Target className="h-5 w-5 text-accent" />
-                      Position Sizing
-                      <PremiumBadge />
-                    </CardTitle>
-                    <CardDescription>Calculate lot size based on stop loss</CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <FieldGroup>
-                      <Field>
-                        <FieldLabel>Stop Loss (Pips)</FieldLabel>
-                        <Input type="number" placeholder="20" disabled />
-                      </Field>
-                      <Field>
-                        <FieldLabel>Pip Value ($)</FieldLabel>
-                        <Input type="number" placeholder="10" disabled />
-                      </Field>
-                    </FieldGroup>
-                    <div className="mt-4 p-4 rounded-lg bg-muted">
-                      <div className="text-sm text-muted-foreground">Suggested Lot Size</div>
-                      <div className="text-2xl font-bold font-mono">0.00</div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </LockedOverlay>
-            ) : (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <Target className="h-5 w-5 text-accent" />
-                    Position Sizing
-                    <PremiumBadge />
-                  </CardTitle>
-                  <CardDescription>Calculate lot size based on stop loss</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <FieldGroup>
-                    <Field>
-                      <FieldLabel htmlFor="sl">Stop Loss (Pips)</FieldLabel>
-                      <Input
-                        id="sl"
-                        type="number"
-                        placeholder="20"
-                        value={stopLossPips}
-                        onChange={(e) => setStopLossPips(e.target.value)}
-                        className="font-mono"
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="pipval">Pip Value ($)</FieldLabel>
-                      <Input
-                        id="pipval"
-                        type="number"
-                        placeholder="10"
-                        value={pipValue}
-                        onChange={(e) => setPipValue(e.target.value)}
-                        className="font-mono"
-                      />
-                    </Field>
-                  </FieldGroup>
+          {/* Results Card */}
+          <Card className="overflow-hidden">
+            <CardHeader className="bg-primary/5 border-b border-primary/10">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <DollarSign className="h-5 w-5 text-primary" />
+                Risk Calculation Results
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-6">
+              <div className="grid grid-cols-2 gap-4 mb-4">
+                {/* Lot Size - Primary Output */}
+                <div className="col-span-2 p-5 rounded-xl bg-primary/10 border border-primary/30 transition-all duration-300">
+                  <p className="text-sm text-muted-foreground mb-1">Suggested Lot Size</p>
+                  <p className="text-4xl font-bold text-primary tracking-tight transition-all duration-300">
+                    {calculations.isStopLossValid ? calculations.lotSize.toFixed(2) : '—'}
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    Standard lots for {stopLoss || '—'} pip stop loss
+                  </p>
+                </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-4">
-                    <div className="p-4 rounded-lg bg-accent/10 border border-accent/20">
-                      <div className="text-sm text-muted-foreground">Lot Size</div>
-                      <div className="text-2xl font-bold text-accent font-mono">
-                        {lotSize.toFixed(2)}
+                {/* Risk Amount */}
+                <div className="p-4 rounded-lg bg-muted/50 border border-border transition-all duration-300">
+                  <p className="text-sm text-muted-foreground mb-1">Risk Amount</p>
+                  <p className="text-2xl font-bold text-foreground">
+                    ${calculations.riskAmount.toFixed(2)}
+                  </p>
+                </div>
+
+                {/* Stop Loss Display */}
+                <div className="p-4 rounded-lg bg-muted/50 border border-border transition-all duration-300">
+                  <p className="text-sm text-muted-foreground mb-1">Stop Loss</p>
+                  <p className="text-2xl font-bold text-foreground">
+                    {stopLoss || '—'} <span className="text-sm font-normal text-muted-foreground">pips</span>
+                  </p>
+                </div>
+
+                {/* Take Profit Display */}
+                <div className="p-4 rounded-lg bg-muted/50 border border-border transition-all duration-300">
+                  <p className="text-sm text-muted-foreground mb-1">Take Profit</p>
+                  <p className="text-2xl font-bold text-foreground">
+                    {takeProfit || '—'} <span className="text-sm font-normal text-muted-foreground">pips</span>
+                  </p>
+                </div>
+
+                {/* Risk to Reward Ratio */}
+                <div className={cn(
+                  "p-4 rounded-lg border transition-all duration-300",
+                  getRRBgColor(calculations.rrRating)
+                )}>
+                  <p className="text-sm text-muted-foreground mb-1">Risk-to-Reward</p>
+                  <p className={cn(
+                    "text-2xl font-bold transition-all duration-300",
+                    getRRColor(calculations.rrRating)
+                  )}>
+                    {calculations.rrRatio > 0 ? `1:${calculations.rrRatio.toFixed(1)}` : '—'}
+                  </p>
+                </div>
+              </div>
+
+              {/* RR Indicator */}
+              {calculations.rrRating && (
+                <div className={cn(
+                  "flex items-center gap-2 p-3 rounded-lg border transition-all duration-300",
+                  getRRBgColor(calculations.rrRating)
+                )}>
+                  {calculations.rrRating === 'good' && (
+                    <>
+                      <TrendingUp className="h-4 w-4 text-[#00ff00]" />
+                      <p className="text-sm text-[#00ff00]">Excellent R:R ratio - favorable risk profile</p>
+                    </>
+                  )}
+                  {calculations.rrRating === 'moderate' && (
+                    <>
+                      <ChevronRight className="h-4 w-4 text-[#ffff00]" />
+                      <p className="text-sm text-[#ffff00]">Acceptable R:R - consider higher targets</p>
+                    </>
+                  )}
+                  {calculations.rrRating === 'poor' && (
+                    <>
+                      <AlertTriangle className="h-4 w-4 text-[#ff0000]" />
+                      <p className="text-sm text-[#ff0000]">Poor R:R ratio - risk exceeds potential reward</p>
+                    </>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Premium: Execution Mode Panel */}
+          <Card className={cn(
+            "overflow-hidden transition-all duration-500",
+            !isPremium && "relative"
+          )}>
+            <CardHeader className="bg-amber-500/5 border-b border-amber-500/10">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Zap className="h-5 w-5 text-amber-500" />
+                Execution Mode
+                {!isPremium && <PremiumBadge />}
+              </CardTitle>
+              <CardDescription>Real-time trade execution summary</CardDescription>
+            </CardHeader>
+            <CardContent className="pt-6">
+              <PremiumLock>
+                <div className="space-y-4">
+                  {/* Execution Summary */}
+                  <div className={cn(
+                    "p-6 rounded-xl border-2 transition-all duration-500",
+                    calculations.rrRating === 'good' && "bg-[#00ff00]/5 border-[#00ff00]/40",
+                    calculations.rrRating === 'moderate' && "bg-[#ffff00]/5 border-[#ffff00]/40",
+                    calculations.rrRating === 'poor' && "bg-[#ff0000]/5 border-[#ff0000]/40",
+                    !calculations.rrRating && "bg-muted/30 border-border"
+                  )}>
+                    <div className="space-y-4">
+                      {/* Risk Statement */}
+                      <div className="flex items-start gap-3">
+                        <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
+                          <DollarSign className="h-4 w-4 text-primary" />
+                        </div>
+                        <div>
+                          <p className="text-sm text-muted-foreground">You are risking</p>
+                          <p className="text-2xl font-bold text-foreground">
+                            ${calculations.riskAmount.toFixed(2)} <span className="text-sm font-normal text-muted-foreground">on this trade</span>
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <div className="p-4 rounded-lg bg-muted">
-                      <div className="text-sm text-muted-foreground">Position Size</div>
-                      <div className="text-2xl font-bold font-mono">
-                        {positionSize.toLocaleString()}
+
+                      {/* Lot Size Statement */}
+                      <div className="flex items-start gap-3">
+                        <div className="w-8 h-8 rounded-full bg-amber-500/20 flex items-center justify-center flex-shrink-0">
+                          <Target className="h-4 w-4 text-amber-500" />
+                        </div>
+                        <div>
+                          <p className="text-sm text-muted-foreground">Recommended lot size</p>
+                          <p className="text-2xl font-bold text-foreground">
+                            {calculations.isStopLossValid ? calculations.lotSize.toFixed(2) : '—'} <span className="text-sm font-normal text-muted-foreground">lots</span>
+                          </p>
+                        </div>
                       </div>
+
+                      {/* RR Statement */}
+                      <div className="flex items-start gap-3">
+                        <div className={cn(
+                          "w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0",
+                          calculations.rrRating === 'good' && "bg-[#00ff00]/20",
+                          calculations.rrRating === 'moderate' && "bg-[#ffff00]/20",
+                          calculations.rrRating === 'poor' && "bg-[#ff0000]/20",
+                          !calculations.rrRating && "bg-muted"
+                        )}>
+                          <TrendingUp className={cn(
+                            "h-4 w-4",
+                            getRRColor(calculations.rrRating)
+                          )} />
+                        </div>
+                        <div>
+                          <p className="text-sm text-muted-foreground">Risk-to-Reward ratio</p>
+                          <p className={cn(
+                            "text-2xl font-bold transition-all duration-300",
+                            getRRColor(calculations.rrRating)
+                          )}>
+                            {calculations.rrRatio > 0 ? `1:${calculations.rrRatio.toFixed(1)}` : '—'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Potential Profit */}
+                      {calculations.rrRatio > 0 && (
+                        <div className="pt-4 border-t border-border/50">
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm text-muted-foreground">Potential profit if TP hit:</span>
+                            <span className={cn(
+                              "text-lg font-bold",
+                              getRRColor(calculations.rrRating)
+                            )}>
+                              +${calculations.potentialProfit.toFixed(2)}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
-                </CardContent>
-              </Card>
-            )}
 
-            {!isPremium ? (
-              <LockedOverlay>
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-lg flex items-center gap-2">
-                      <TrendingUp className="h-5 w-5 text-primary" />
-                      Risk-to-Reward
-                      <PremiumBadge />
-                    </CardTitle>
-                    <CardDescription>Preview your potential profit</CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <Field>
-                      <FieldLabel>Take Profit (Pips)</FieldLabel>
-                      <Input type="number" placeholder="40" disabled />
-                    </Field>
-                    <div className="mt-4 grid grid-cols-2 gap-4">
-                      <div className="p-4 rounded-lg bg-muted">
-                        <div className="text-sm text-muted-foreground">R:R Ratio</div>
-                        <div className="text-2xl font-bold font-mono">1:0</div>
-                      </div>
-                      <div className="p-4 rounded-lg bg-muted">
-                        <div className="text-sm text-muted-foreground">Potential Profit</div>
-                        <div className="text-2xl font-bold text-primary font-mono">$0</div>
-                      </div>
+                  {/* Trade Quality Indicator */}
+                  {calculations.rrRating && (
+                    <div className={cn(
+                      "flex items-center justify-center gap-3 p-4 rounded-lg border transition-all duration-500",
+                      calculations.rrRating === 'good' && "bg-[#00ff00]/10 border-[#00ff00]/30",
+                      calculations.rrRating === 'moderate' && "bg-[#ffff00]/10 border-[#ffff00]/30",
+                      calculations.rrRating === 'poor' && "bg-[#ff0000]/10 border-[#ff0000]/30"
+                    )}>
+                      <Shield className={cn(
+                        "h-5 w-5",
+                        getRRColor(calculations.rrRating)
+                      )} />
+                      <span className={cn(
+                        "font-semibold",
+                        getRRColor(calculations.rrRating)
+                      )}>
+                        {calculations.rrRating === 'good' && 'HIGH QUALITY SETUP'}
+                        {calculations.rrRating === 'moderate' && 'MODERATE QUALITY'}
+                        {calculations.rrRating === 'poor' && 'LOW QUALITY - REVIEW'}
+                      </span>
                     </div>
-                  </CardContent>
-                </Card>
-              </LockedOverlay>
-            ) : (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <TrendingUp className="h-5 w-5 text-primary" />
-                    Risk-to-Reward
-                    <PremiumBadge />
-                  </CardTitle>
-                  <CardDescription>Preview your potential profit</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <Field>
-                    <FieldLabel htmlFor="tp">Take Profit (Pips)</FieldLabel>
-                    <Input
-                      id="tp"
-                      type="number"
-                      placeholder="40"
-                      value={takeProfitPips}
-                      onChange={(e) => setTakeProfitPips(e.target.value)}
-                      className="font-mono"
-                    />
-                  </Field>
-
-                  <div className="mt-4 grid grid-cols-2 gap-4">
-                    <div className="p-4 rounded-lg bg-primary/10 border border-primary/20">
-                      <div className="text-sm text-muted-foreground">R:R Ratio</div>
-                      <div className="text-2xl font-bold text-primary font-mono">
-                        1:{riskRewardRatio.toFixed(1)}
-                      </div>
-                    </div>
-                    <div className="p-4 rounded-lg bg-success/10 border border-success/20">
-                      <div className="text-sm text-muted-foreground">Potential Profit</div>
-                      <div className="text-2xl font-bold text-primary font-mono">
-                        ${potentialProfit.toFixed(2)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 p-3 rounded-lg bg-muted flex items-start gap-2">
-                    <Info className="h-4 w-4 text-muted-foreground mt-0.5" />
-                    <p className="text-xs text-muted-foreground">
-                      A 1:{riskRewardRatio.toFixed(1)} R:R means you could profit ${potentialProfit.toFixed(2)} while risking ${riskAmount.toFixed(2)}
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-          </div>
+                  )}
+                </div>
+              </PremiumLock>
+            </CardContent>
+          </Card>
         </div>
       </main>
     </div>

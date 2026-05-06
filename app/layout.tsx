@@ -1,24 +1,23 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter, JetBrains_Mono } from 'next/font/google'
+import { Geist, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
-import { Toaster } from '@/components/ui/sonner'
-import { PremiumProvider } from '@/components/premium-provider'
+import { PremiumProvider } from '@/context/premium-context'
 import './globals.css'
 
-const inter = Inter({ 
+const geist = Geist({ 
   subsets: ["latin"],
-  variable: '--font-inter'
+  variable: '--font-geist-sans'
 })
-
-const jetbrainsMono = JetBrains_Mono({ 
+const geistMono = Geist_Mono({ 
   subsets: ["latin"],
-  variable: '--font-jetbrains-mono'
+  variable: '--font-geist-mono'
 })
 
 export const metadata: Metadata = {
-  title: 'Trader Toolkit Pro',
-  description: 'Professional trading execution system - Risk, Session, Execution, Performance',
+  title: 'Trader Toolkit Pro | Risk • Session • Execution • Performance',
+  description: 'Professional trading toolkit for risk management, session tracking, trade journaling, and trade readiness scoring.',
   generator: 'v0.app',
+  keywords: ['trading', 'forex', 'risk management', 'trade journal', 'session engine'],
   icons: {
     icon: [
       {
@@ -50,11 +49,10 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} bg-background`}>
-      <body className="font-sans antialiased min-h-screen">
+    <html lang="en" className="dark bg-background">
+      <body className={`${geist.variable} ${geistMono.variable} font-sans antialiased min-h-screen`}>
         <PremiumProvider>
           {children}
-          <Toaster />
         </PremiumProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>

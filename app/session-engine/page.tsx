@@ -1,302 +1,301 @@
-"use client"
+'use client'
 
-import { useState, useEffect } from 'react'
-import { Clock, Globe, Zap, Bell, Timer } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Progress } from '@/components/ui/progress'
+import { useEffect, useState } from 'react'
 import { Header } from '@/components/header'
-import { PremiumBadge, LockedOverlay } from '@/components/premium-badge'
-import { usePremium } from '@/components/premium-provider'
+import { PremiumLock, PremiumBadge } from '@/components/premium-lock'
+import { usePremium } from '@/context/premium-context'
+import { useSession } from '@/hooks/use-session'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Clock, Globe, Timer, Zap, Bell } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
-interface Session {
-  name: string
-  start: number
-  end: number
-  color: string
-  killZoneStart?: number
-  killZoneEnd?: number
-}
-
-const sessions: Session[] = [
-  { 
-    name: 'London', 
-    start: 7, 
-    end: 16, 
-    color: 'bg-chart-2',
-    killZoneStart: 7,
-    killZoneEnd: 10
-  },
-  { 
-    name: 'New York', 
-    start: 12, 
-    end: 21, 
-    color: 'bg-primary',
-    killZoneStart: 12,
-    killZoneEnd: 15
-  },
-]
-
-function formatTime(hours: number, minutes: number, seconds: number): string {
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
-}
-
-function getTimeUntil(targetHour: number, currentHour: number, currentMinutes: number, currentSeconds: number): { hours: number; minutes: number; seconds: number } {
-  let hoursUntil = targetHour - currentHour
-  let minutesUntil = 60 - currentMinutes
-  let secondsUntil = 60 - currentSeconds
-
-  if (secondsUntil === 60) {
-    secondsUntil = 0
-  } else {
-    minutesUntil -= 1
-  }
-
-  if (minutesUntil === 60) {
-    minutesUntil = 0
-  } else {
-    hoursUntil -= 1
-  }
-
-  if (hoursUntil < 0) {
-    hoursUntil += 24
-  }
-
-  return { hours: hoursUntil, minutes: minutesUntil, seconds: secondsUntil }
-}
-
-export default function SessionEngine() {
+export default function SessionEnginePage() {
   const { isPremium } = usePremium()
-  const [currentTime, setCurrentTime] = useState<Date | null>(null)
-  const [mounted, setMounted] = useState(false)
+  const { currentTime, sessionInfo, getTimeUntilNextSession, sessionTimes } = useSession()
+  const [countdown, setCountdown] = useState({ hours: 0, minutes: 0, seconds: 0, label: '' })
+  const [showAlert, setShowAlert] = useState(false)
 
   useEffect(() => {
-    setMounted(true)
-    setCurrentTime(new Date())
-    
-    const interval = setInterval(() => {
-      setCurrentTime(new Date())
-    }, 1000)
+    setCountdown(getTimeUntilNextSession(currentTime))
+  }, [currentTime, getTimeUntilNextSession])
 
-    return () => clearInterval(interval)
-  }, [])
-
-  if (!mounted || !currentTime) return null
-
-  const utcHours = currentTime.getUTCHours()
-  const utcMinutes = currentTime.getUTCMinutes()
-  const utcSeconds = currentTime.getUTCSeconds()
-
-  const activeSessions = sessions.filter(session => {
-    if (session.end > session.start) {
-      return utcHours >= session.start && utcHours < session.end
-    } else {
-      return utcHours >= session.start || utcHours < session.end
+  // Session start alert for premium
+  useEffect(() => {
+    if (isPremium && sessionInfo.isActive) {
+      const utcMinutes = currentTime.getUTCHours() * 60 + currentTime.getUTCMinutes()
+      const londonStart = sessionTimes.london.start * 60
+      const nyStart = sessionTimes.newyork.start * 60
+      
+      if (utcMinutes === londonStart || utcMinutes === nyStart) {
+        setShowAlert(true)
+        setTimeout(() => setShowAlert(false), 5000)
+      }
     }
-  })
+  }, [currentTime, isPremium, sessionInfo.isActive, sessionTimes])
 
-  const activeKillZones = sessions.filter(session => {
-    if (session.killZoneStart !== undefined && session.killZoneEnd !== undefined) {
-      return utcHours >= session.killZoneStart && utcHours < session.killZoneEnd
-    }
-    return false
-  })
-
-  const getSessionProgress = (session: Session): number => {
-    if (!activeSessions.includes(session)) return 0
-    const duration = session.end - session.start
-    const elapsed = utcHours - session.start + utcMinutes / 60
-    return Math.min(100, (elapsed / duration) * 100)
+  const formatTime = (date: Date) => {
+    return date.toLocaleTimeString('en-US', { 
+      hour: '2-digit', 
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false 
+    })
   }
 
-  const getTimeUntilSession = (session: Session) => {
-    if (activeSessions.includes(session)) return null
-    return getTimeUntil(session.start, utcHours, utcMinutes, utcSeconds)
+  const formatUTCTime = (date: Date) => {
+    return date.toISOString().substring(11, 19)
   }
+
+  const getSessionColor = (type: string) => {
+    switch (type) {
+      case 'london': return 'blue'
+      case 'newyork': return 'emerald'
+      case 'overlap': return 'purple'
+      default: return 'muted'
+    }
+  }
+
+  const sessions = [
+    { 
+      name: 'London', 
+      start: sessionTimes.london.start, 
+      end: sessionTimes.london.end,
+      killzoneStart: sessionTimes.londonKillzone.start,
+      killzoneEnd: sessionTimes.londonKillzone.end,
+      color: 'blue',
+      isActive: sessionInfo.type === 'london' || sessionInfo.type === 'overlap'
+    },
+    { 
+      name: 'New York', 
+      start: sessionTimes.newyork.start, 
+      end: sessionTimes.newyork.end,
+      killzoneStart: sessionTimes.nyKillzone.start,
+      killzoneEnd: sessionTimes.nyKillzone.end,
+      color: 'emerald',
+      isActive: sessionInfo.type === 'newyork' || sessionInfo.type === 'overlap'
+    },
+  ]
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-background">
       <Header />
       
-      <main className="container mx-auto px-4 py-8 max-w-4xl">
-        <div className="flex items-center gap-3 mb-8">
-          <div className="w-12 h-12 rounded-lg bg-chart-2/10 flex items-center justify-center">
-            <Clock className="h-6 w-6 text-chart-2" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold">Session Engine</h1>
-            <p className="text-muted-foreground">Track trading sessions and kill zones</p>
+      {/* Premium Alert */}
+      {showAlert && isPremium && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-top">
+          <div className="px-4 py-3 rounded-lg bg-primary text-primary-foreground shadow-lg flex items-center gap-2">
+            <Bell className="h-4 w-4" />
+            <span className="font-medium">Session is now active!</span>
           </div>
         </div>
+      )}
+      
+      <main className="container mx-auto px-4 py-6 max-w-2xl">
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+            <Clock className="h-6 w-6 text-blue-500" />
+            Session Engine
+          </h1>
+          <p className="text-muted-foreground mt-1">
+            Track market sessions and trading killzones
+          </p>
+        </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="space-y-6">
           {/* Current Time */}
           <Card>
             <CardHeader>
               <CardTitle className="text-lg flex items-center gap-2">
-                <Globe className="h-5 w-5 text-chart-2" />
-                Current UTC Time
+                <Globe className="h-5 w-5 text-blue-500" />
+                Current Time
               </CardTitle>
-              <CardDescription>Universal Coordinated Time</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="text-5xl font-bold font-mono text-foreground tracking-wider">
-                {formatTime(utcHours, utcMinutes, utcSeconds)}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="p-4 rounded-lg bg-muted">
+                  <p className="text-xs text-muted-foreground uppercase tracking-wider">Local</p>
+                  <p className="text-2xl font-mono font-bold">{formatTime(currentTime)}</p>
+                </div>
+                <div className="p-4 rounded-lg bg-blue-500/10 border border-blue-500/20">
+                  <p className="text-xs text-muted-foreground uppercase tracking-wider">UTC</p>
+                  <p className="text-2xl font-mono font-bold text-blue-500">{formatUTCTime(currentTime)}</p>
+                </div>
               </div>
-              <p className="text-sm text-muted-foreground mt-2">
-                {currentTime.toUTCString().split(' ').slice(0, 4).join(' ')}
-              </p>
             </CardContent>
           </Card>
 
-          {/* Active Sessions */}
+          {/* Active Session */}
           <Card>
             <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Zap className="h-5 w-5 text-primary" />
-                Session Status
-              </CardTitle>
-              <CardDescription>Currently active trading sessions</CardDescription>
+              <CardTitle className="text-lg">Active Session</CardTitle>
             </CardHeader>
             <CardContent>
-              {activeSessions.length > 0 ? (
-                <div className="space-y-3">
-                  {activeSessions.map(session => (
-                    <div key={session.name} className="flex items-center gap-3">
-                      <div className={`w-3 h-3 rounded-full ${session.color} animate-pulse`} />
-                      <span className="font-medium">{session.name}</span>
-                      <Badge variant="outline" className="ml-auto border-primary/30 text-primary">
-                        Active
-                      </Badge>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-4">
-                  <p className="text-muted-foreground">No sessions active</p>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    Next: London opens at 07:00 UTC
+              <div className={cn(
+                'p-4 rounded-lg border flex items-center gap-4',
+                sessionInfo.type === 'none' && 'bg-muted/50 border-border',
+                sessionInfo.type === 'london' && 'bg-blue-500/10 border-blue-500/30',
+                sessionInfo.type === 'newyork' && 'bg-emerald-500/10 border-emerald-500/30',
+                sessionInfo.type === 'overlap' && 'bg-purple-500/10 border-purple-500/30'
+              )}>
+                <div className={cn(
+                  'w-4 h-4 rounded-full',
+                  sessionInfo.isActive && 'animate-pulse',
+                  sessionInfo.type === 'none' && 'bg-muted-foreground',
+                  sessionInfo.type === 'london' && 'bg-blue-500',
+                  sessionInfo.type === 'newyork' && 'bg-emerald-500',
+                  sessionInfo.type === 'overlap' && 'bg-purple-500'
+                )} />
+                <div className="flex-1">
+                  <p className={cn(
+                    'font-semibold',
+                    sessionInfo.type === 'london' && 'text-blue-500',
+                    sessionInfo.type === 'newyork' && 'text-emerald-500',
+                    sessionInfo.type === 'overlap' && 'text-purple-500'
+                  )}>
+                    {sessionInfo.label}
                   </p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Session Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
-          {sessions.map(session => {
-            const isActive = activeSessions.includes(session)
-            const timeUntil = getTimeUntilSession(session)
-            const progress = getSessionProgress(session)
-            const isInKillZone = activeKillZones.includes(session)
-
-            return (
-              <Card key={session.name} className={isActive ? 'border-primary/50' : ''}>
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-lg flex items-center gap-2">
-                      <div className={`w-3 h-3 rounded-full ${session.color} ${isActive ? 'animate-pulse' : 'opacity-50'}`} />
-                      {session.name} Session
-                    </CardTitle>
-                    {isActive ? (
-                      <Badge className="bg-primary text-primary-foreground">Active</Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-muted-foreground">Closed</Badge>
-                    )}
-                  </div>
-                  <CardDescription>
-                    {String(session.start).padStart(2, '0')}:00 - {String(session.end).padStart(2, '0')}:00 UTC
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {isActive && (
-                    <div>
-                      <div className="flex justify-between text-sm mb-1">
-                        <span className="text-muted-foreground">Session Progress</span>
-                        <span className="font-mono">{progress.toFixed(0)}%</span>
-                      </div>
-                      <Progress value={progress} className="h-2" />
-                    </div>
+                  {sessionInfo.isKillzone && (
+                    <p className="text-sm text-amber-500 flex items-center gap-1">
+                      <Zap className="h-3 w-3" />
+                      {sessionInfo.killzoneLabel}
+                    </p>
                   )}
-
-                  {/* Premium Features */}
-                  {!isPremium ? (
-                    <LockedOverlay>
-                      <div className="space-y-3">
-                        <div className="p-3 rounded-lg bg-muted">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Timer className="h-4 w-4 text-muted-foreground" />
-                            <span className="text-sm text-muted-foreground">Countdown</span>
-                            <PremiumBadge className="ml-auto" />
-                          </div>
-                          <div className="text-xl font-mono">--:--:--</div>
-                        </div>
-                        <div className="p-3 rounded-lg bg-muted">
-                          <div className="flex items-center gap-2">
-                            <Zap className="h-4 w-4 text-muted-foreground" />
-                            <span className="text-sm text-muted-foreground">Kill Zone</span>
-                            <PremiumBadge className="ml-auto" />
-                          </div>
-                        </div>
-                      </div>
-                    </LockedOverlay>
-                  ) : (
-                    <div className="space-y-3">
-                      {!isActive && timeUntil && (
-                        <div className="p-3 rounded-lg bg-accent/10 border border-accent/20">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Timer className="h-4 w-4 text-accent" />
-                            <span className="text-sm text-muted-foreground">Opens in</span>
-                          </div>
-                          <div className="text-2xl font-bold font-mono text-accent">
-                            {formatTime(timeUntil.hours, timeUntil.minutes, timeUntil.seconds)}
-                          </div>
-                        </div>
-                      )}
-
-                      {session.killZoneStart !== undefined && (
-                        <div className={`p-3 rounded-lg ${isInKillZone ? 'bg-destructive/10 border border-destructive/30' : 'bg-muted'}`}>
-                          <div className="flex items-center gap-2">
-                            <Zap className={`h-4 w-4 ${isInKillZone ? 'text-destructive animate-pulse' : 'text-muted-foreground'}`} />
-                            <span className="text-sm">
-                              Kill Zone: {String(session.killZoneStart).padStart(2, '0')}:00 - {String(session.killZoneEnd).padStart(2, '0')}:00
-                            </span>
-                            {isInKillZone && (
-                              <Badge className="ml-auto bg-destructive text-destructive-foreground">
-                                <Bell className="h-3 w-3 mr-1" />
-                                Active
-                              </Badge>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            )
-          })}
-        </div>
-
-        {/* Premium Alert Section */}
-        {isPremium && activeKillZones.length > 0 && (
-          <Card className="mt-6 border-destructive/50 bg-destructive/5">
-            <CardContent className="py-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-destructive/20 flex items-center justify-center">
-                  <Bell className="h-5 w-5 text-destructive animate-pulse" />
-                </div>
-                <div>
-                  <p className="font-semibold text-foreground">Kill Zone Alert</p>
-                  <p className="text-sm text-muted-foreground">
-                    {activeKillZones.map(s => s.name).join(' & ')} kill zone{activeKillZones.length > 1 ? 's are' : ' is'} currently active!
-                  </p>
                 </div>
               </div>
             </CardContent>
           </Card>
-        )}
+
+          {/* Session Schedule */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Session Schedule (UTC)</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {sessions.map((session) => (
+                <div 
+                  key={session.name}
+                  className={cn(
+                    'p-4 rounded-lg border transition-all',
+                    session.isActive 
+                      ? `bg-${session.color}-500/10 border-${session.color}-500/30` 
+                      : 'bg-muted/30 border-border'
+                  )}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className={cn(
+                        'w-3 h-3 rounded-full',
+                        session.isActive && 'animate-pulse',
+                        session.color === 'blue' && 'bg-blue-500',
+                        session.color === 'emerald' && 'bg-emerald-500'
+                      )} />
+                      <span className="font-medium">{session.name}</span>
+                    </div>
+                    <span className="text-sm text-muted-foreground font-mono">
+                      {session.start.toString().padStart(2, '0')}:00 - {session.end.toString().padStart(2, '0')}:00
+                    </span>
+                  </div>
+                  {isPremium && (
+                    <div className="mt-2 ml-6 text-xs text-muted-foreground">
+                      Killzone: {session.killzoneStart.toString().padStart(2, '0')}:00 - {session.killzoneEnd.toString().padStart(2, '0')}:00
+                    </div>
+                  )}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          {/* Premium: Countdown Timer */}
+          <Card className={!isPremium ? 'relative overflow-hidden' : ''}>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Timer className="h-5 w-5 text-amber-500" />
+                Session Countdown
+                {!isPremium && <PremiumBadge />}
+              </CardTitle>
+              <CardDescription>Time until next session event</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PremiumLock>
+                <div className="text-center py-4">
+                  <p className="text-sm text-muted-foreground mb-2">{countdown.label}</p>
+                  <div className="flex items-center justify-center gap-2">
+                    <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 min-w-[70px]">
+                      <p className="text-3xl font-mono font-bold text-amber-500">
+                        {countdown.hours.toString().padStart(2, '0')}
+                      </p>
+                      <p className="text-xs text-muted-foreground">Hours</p>
+                    </div>
+                    <span className="text-2xl text-muted-foreground">:</span>
+                    <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 min-w-[70px]">
+                      <p className="text-3xl font-mono font-bold text-amber-500">
+                        {countdown.minutes.toString().padStart(2, '0')}
+                      </p>
+                      <p className="text-xs text-muted-foreground">Minutes</p>
+                    </div>
+                    <span className="text-2xl text-muted-foreground">:</span>
+                    <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 min-w-[70px]">
+                      <p className="text-3xl font-mono font-bold text-amber-500">
+                        {countdown.seconds.toString().padStart(2, '0')}
+                      </p>
+                      <p className="text-xs text-muted-foreground">Seconds</p>
+                    </div>
+                  </div>
+                </div>
+              </PremiumLock>
+            </CardContent>
+          </Card>
+
+          {/* Premium: Killzone Highlights */}
+          <Card className={!isPremium ? 'relative overflow-hidden' : ''}>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Zap className="h-5 w-5 text-amber-500" />
+                Killzone Status
+                {!isPremium && <PremiumBadge />}
+              </CardTitle>
+              <CardDescription>High probability trading windows</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PremiumLock>
+                <div className="space-y-3">
+                  <div className={cn(
+                    'p-4 rounded-lg border',
+                    sessionInfo.isKillzone && sessionInfo.killzoneLabel?.includes('London')
+                      ? 'bg-amber-500/10 border-amber-500/30'
+                      : 'bg-muted/30 border-border'
+                  )}>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        {sessionInfo.isKillzone && sessionInfo.killzoneLabel?.includes('London') && (
+                          <div className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                        )}
+                        <span className="font-medium">London Open</span>
+                      </div>
+                      <span className="text-sm text-muted-foreground font-mono">07:00 - 10:00 UTC</span>
+                    </div>
+                  </div>
+                  <div className={cn(
+                    'p-4 rounded-lg border',
+                    sessionInfo.isKillzone && sessionInfo.killzoneLabel?.includes('NY')
+                      ? 'bg-amber-500/10 border-amber-500/30'
+                      : 'bg-muted/30 border-border'
+                  )}>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        {sessionInfo.isKillzone && sessionInfo.killzoneLabel?.includes('NY') && (
+                          <div className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                        )}
+                        <span className="font-medium">New York Open</span>
+                      </div>
+                      <span className="text-sm text-muted-foreground font-mono">12:00 - 15:00 UTC</span>
+                    </div>
+                  </div>
+                </div>
+              </PremiumLock>
+            </CardContent>
+          </Card>
+        </div>
       </main>
     </div>
   )
